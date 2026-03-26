@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kanban — Flow Board</title>
+  <link rel="icon" href="icon.jpg">
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;700&family=DM+Sans:wght@300;400;500&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:          #f5f0e8;
+      --surface:     #ede8df;
+      --col-todo:    #fff8f0;
+      --col-inprog:  #f0f4ff;
+      --col-done:    #f0fff4;
+      --col-todo-hd: #c9824a;
+      --col-ip-hd:   #4a6cc9;
+      --col-done-hd: #3aab6a;
+      --ink:         #1a1410;
+      --ink-muted:   #7a6f62;
+      --card-bg:     #fffdf9;
+      --card-shadow: 0 2px 8px rgba(0,0,0,.10), 0 0 0 1px rgba(0,0,0,.06);
+      --card-hover:  0 8px 24px rgba(0,0,0,.14), 0 0 0 1px rgba(0,0,0,.08);
+      --drag-ring:   0 0 0 2px #c9824a, 0 12px 32px rgba(0,0,0,.22);
+      --radius:      10px;
+      --col-radius:  14px;
+      --trans:       .18s ease;
+    }
+
+    html, body {
+      height: 100%;
+      font-family: 'DM Sans', sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body::before {
+      content: '';
+      position: fixed; inset: 0; z-index: 0;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='300' height='300' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+      pointer-events: none;
+    }
+
+    header {
+      position: relative; z-index: 10;
+      padding: 28px 40px 20px;
+      display: flex; align-items: flex-end; justify-content: space-between;
+      border-bottom: 1px solid rgba(0,0,0,.08);
+    }
+
+    .brand {
+      display: flex; align-items: baseline; gap: 10px;
+    }
+    .brand h1 {
+      font-family: 'Playfair Display', serif;
+      font-size: 2rem; font-weight: 700;
+      letter-spacing: -.02em;
+      color: var(--ink);
+    }
+    .brand span {
+      font-family: 'DM Mono', monospace;
+      font-size: .7rem; color: var(--ink-muted);
+      letter-spacing: .12em; text-transform: uppercase;
+      margin-bottom: 3px;
+    }
+
+    .header-meta {
+      font-size: .78rem; color: var(--ink-muted);
+      font-weight: 300;
+    }
+    #live-date { font-weight: 500; color: var(--ink); }
+
+    .board {
+      position: relative; z-index: 5;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+      padding: 28px 40px 40px;
+      min-height: calc(100vh - 90px);
+      align-items: start;
+    }
+
+    .column {
+      background: var(--surface);
+      border-radius: var(--col-radius);
+      border: 1px solid rgba(0,0,0,.07);
+      display: flex; flex-direction: column;
+      transition: var(--trans);
+      min-height: 500px;
+    }
+
+    .column[data-col="todo"]    { background: var(--col-todo); }
+    .column[data-col="inprog"]  { background: var(--col-inprog); }
+    .column[data-col="done"]    { background: var(--col-done); }
+
+    .column.drag-over {
+      box-shadow: 0 0 0 2.5px var(--col-todo-hd);
+      transform: scale(1.005);
+    }
+    .column[data-col="inprog"].drag-over { box-shadow: 0 0 0 2.5px var(--col-ip-hd); }
+    .column[data-col="done"].drag-over   { box-shadow: 0 0 0 2.5px var(--col-done-hd); }
+
+    .col-header {
+      padding: 18px 18px 12px;
+      display: flex; align-items: center; justify-content: space-between;
+      border-bottom: 1.5px solid rgba(0,0,0,.07);
+    }
+
+    .col-title-wrap { display: flex; align-items: center; gap: 10px; }
+
+    .col-dot {
+      width: 9px; height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .column[data-col="todo"]   .col-dot { background: var(--col-todo-hd); }
+    .column[data-col="inprog"] .col-dot { background: var(--col-ip-hd); }
+    .column[data-col="done"]   .col-dot { background: var(--col-done-hd); }
+
+    .col-title {
+      font-family: 'Playfair Display', serif;
+      font-size: 1rem; font-weight: 500;
+      letter-spacing: -.01em;
+    }
+
+    .col-count {
+      font-family: 'DM Mono', monospace;
+      font-size: .7rem; font-weight: 500;
+      padding: 2px 7px;
+      border-radius: 20px;
+      background: rgba(0,0,0,.07);
+      color: var(--ink-muted);
+    }
+
+    .cards {
+      flex: 1;
+      padding: 14px 14px 6px;
+      display: flex; flex-direction: column; gap: 10px;
+      min-height: 60px;
+    }
+
+    .card {
+      background: var(--card-bg);
+      border-radius: var(--radius);
+      box-shadow: var(--card-shadow);
+      padding: 14px 14px 12px;
+      cursor: grab;
+      user-select: none;
+      transition: box-shadow var(--trans), transform var(--trans), opacity var(--trans);
+      position: relative;
+      animation: cardIn .22s ease both;
+    }
+
+    @keyframes cardIn {
+      from { opacity: 0; transform: translateY(6px) scale(.97); }
+      to   { opacity: 1; transform: none; }
+    }
+
+    .card:hover { box-shadow: var(--card-hover); transform: translateY(-2px); }
+    .card:active, .card.dragging {
+      cursor: grabbing;
+      box-shadow: var(--drag-ring);
+      transform: rotate(1.8deg) scale(1.03);
+      opacity: .92;
+      z-index: 999;
+    }
+
+    .card-text {
+      font-size: .88rem; font-weight: 400;
+      line-height: 1.55;
+      color: var(--ink);
+      word-break: break-word;
+    }
+
+    .card-footer {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(0,0,0,.06);
+    }
+
+    .card-id {
+      font-family: 'DM Mono', monospace;
+      font-size: .64rem; color: var(--ink-muted);
+      letter-spacing: .04em;
+    }
+
+    .card-delete {
+      width: 20px; height: 20px;
+      border: none; background: none;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      border-radius: 4px;
+      color: var(--ink-muted);
+      opacity: 0;
+      transition: opacity var(--trans), background var(--trans), color var(--trans);
+      font-size: .8rem;
+      line-height: 1;
+    }
+    .card:hover .card-delete { opacity: 1; }
+    .card-delete:hover { background: #fee2e2; color: #ef4444; }
+
+    .drop-placeholder {
+      height: 60px;
+      border: 2px dashed rgba(0,0,0,.15);
+      border-radius: var(--radius);
+      background: rgba(0,0,0,.03);
+      animation: placeholderPulse 1s ease infinite alternate;
+      pointer-events: none;
+    }
+
+    @keyframes placeholderPulse {
+      from { opacity: .5; }
+      to   { opacity: 1; }
+    }
+
+    .add-area { padding: 8px 14px 14px; }
+
+    .add-btn {
+      width: 100%;
+      background: none; border: 1.5px dashed rgba(0,0,0,.15);
+      border-radius: var(--radius);
+      padding: 9px 12px;
+      font-family: 'DM Sans', sans-serif;
+      font-size: .82rem; color: var(--ink-muted);
+      cursor: pointer;
+      display: flex; align-items: center; gap: 6px;
+      transition: border-color var(--trans), color var(--trans), background var(--trans);
+    }
+    .add-btn:hover {
+      border-color: rgba(0,0,0,.3);
+      color: var(--ink);
+      background: rgba(0,0,0,.03);
+    }
+
+    .add-form { display: none; flex-direction: column; gap: 8px; }
+    .add-form.open { display: flex; }
+
+    .add-form textarea {
+      resize: none;
+      font-family: 'DM Sans', sans-serif;
+      font-size: .86rem;
+      border: 1.5px solid rgba(0,0,0,.15);
+      border-radius: var(--radius);
+      padding: 10px 12px;
+      background: var(--card-bg);
+      color: var(--ink);
+      outline: none;
+      line-height: 1.5;
+      min-height: 72px;
+      transition: border-color var(--trans);
+    }
+    .add-form textarea:focus { border-color: rgba(0,0,0,.35); }
+
+    .form-actions { display: flex; gap: 6px; }
+
+    .btn-save {
+      flex: 1;
+      background: var(--ink);
+      color: #fff;
+      border: none; border-radius: 7px;
+      padding: 8px;
+      font-family: 'DM Sans', sans-serif;
+      font-size: .82rem; font-weight: 500;
+      cursor: pointer;
+      transition: background var(--trans);
+    }
+    .btn-save:hover { background: #333; }
+
+    .btn-cancel {
+      background: rgba(0,0,0,.07);
+      border: none; border-radius: 7px;
+      padding: 8px 12px;
+      font-family: 'DM Sans', sans-serif;
+      font-size: .82rem; color: var(--ink-muted);
+      cursor: pointer;
+      transition: background var(--trans);
+    }
+    .btn-cancel:hover { background: rgba(0,0,0,.12); }
+
+    #toast {
+      position: fixed; bottom: 28px; left: 50%; z-index: 9999;
+      transform: translateX(-50%) translateY(20px);
+      background: var(--ink); color: #fff;
+      font-size: .82rem; font-weight: 400;
+      padding: 10px 18px; border-radius: 30px;
+      opacity: 0; pointer-events: none;
+      transition: opacity .22s, transform .22s;
+      white-space: nowrap;
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    @media (max-width: 860px) {
+      .board { grid-template-columns: 1fr; padding: 20px; gap: 16px; }
+      header { padding: 20px; }
+      .brand h1 { font-size: 1.5rem; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <h1>Flow Board</h1>
+    <span>Kanban</span>
+  </div>
+  <div class="header-meta">
+    <span id="live-date"></span>
+  </div>
+</header>
+
+<main class="board" id="board">
+
+</main>
+
+<div id="toast"></div>
+
+<script>
+
+const COLS = [
+  { id: 'todo',   label: 'To Do',       color: 'var(--col-todo-hd)' },
+  { id: 'inprog', label: 'In Progress', color: 'var(--col-ip-hd)' },
+  { id: 'done',   label: 'Done',        color: 'var(--col-done-hd)' },
+];
+
+const STORAGE_KEY = 'flowboard_v1';
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (_) {}
+  return {
+    cards: [
+      { id: uid(), col: 'todo',   text: 'Research user needs & competitive landscape' },
+      { id: uid(), col: 'todo',   text: 'Define project scope and milestones' },
+      { id: uid(), col: 'inprog', text: 'Design wireframes for dashboard' },
+      { id: uid(), col: 'inprog', text: 'Set up project repository and CI pipeline' },
+      { id: uid(), col: 'done',   text: 'Kick-off meeting with stakeholders' },
+    ]
+  };
+}
+
+function saveState(state) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function uid() {
+  return Math.random().toString(36).slice(2, 9);
+}
+
+let state = loadState();
+
+let dragCardId   = null;
+let dragSourceEl = null;
+let placeholder  = null;
+
+function render() {
+  const board = document.getElementById('board');
+  board.innerHTML = '';
+
+  COLS.forEach(col => {
+    const colCards = state.cards.filter(c => c.col === col.id);
+    const el = document.createElement('div');
+    el.className = 'column';
+    el.dataset.col = col.id;
+
+    el.innerHTML = `
+      <div class="col-header">
+        <div class="col-title-wrap">
+          <div class="col-dot"></div>
+          <span class="col-title">${col.label}</span>
+        </div>
+        <span class="col-count">${colCards.length}</span>
+      </div>
+      <div class="cards" data-col="${col.id}"></div>
+      <div class="add-area">
+        <button class="add-btn" data-col="${col.id}">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M6 1v10M1 6h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          Add card
+        </button>
+        <div class="add-form" data-form="${col.id}">
+          <textarea placeholder="What needs to be done?" rows="3"></textarea>
+          <div class="form-actions">
+            <button class="btn-save" data-save="${col.id}">Add card</button>
+            <button class="btn-cancel" data-cancel="${col.id}">Cancel</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const cardsEl = el.querySelector('.cards');
+    colCards.forEach(card => {
+      cardsEl.appendChild(makeCardEl(card));
+    });
+
+    setupColumnDrop(el, cardsEl, col.id);
+    board.appendChild(el);
+  });
+
+  document.querySelectorAll('.add-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const colId = btn.dataset.col;
+      openForm(colId);
+    });
+  });
+
+  document.querySelectorAll('.btn-save').forEach(btn => {
+    btn.addEventListener('click', () => saveCard(btn.dataset.save));
+  });
+
+  document.querySelectorAll('.btn-cancel').forEach(btn => {
+    btn.addEventListener('click', () => closeForm(btn.dataset.cancel));
+  });
+
+  document.querySelectorAll('.add-form textarea').forEach(ta => {
+    ta.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        const colId = ta.closest('.add-form').dataset.form;
+        saveCard(colId);
+      }
+      if (e.key === 'Escape') {
+        const colId = ta.closest('.add-form').dataset.form;
+        closeForm(colId);
+      }
+    });
+  });
+}
+
+function makeCardEl(card) {
+  const el = document.createElement('div');
+  el.className = 'card';
+  el.dataset.id = card.id;
+  el.draggable = true;
+
+  el.innerHTML = `
+    <div class="card-text">${escHtml(card.text)}</div>
+    <div class="card-footer">
+      <span class="card-id">#${card.id}</span>
+      <button class="card-delete" title="Delete card" data-del="${card.id}">
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  `;
+
+  el.querySelector('.card-delete').addEventListener('click', e => {
+    e.stopPropagation();
+    deleteCard(card.id);
+  });
+
+  el.addEventListener('dragstart', e => {
+    dragCardId   = card.id;
+    dragSourceEl = el;
+    el.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', card.id);
+    setTimeout(() => el.style.opacity = '0.4', 0);
+  });
+
+  el.addEventListener('dragend', () => {
+    el.classList.remove('dragging');
+    el.style.opacity = '';
+    removePlaceholder();
+    document.querySelectorAll('.column').forEach(c => c.classList.remove('drag-over'));
+    dragCardId = null;
+    dragSourceEl = null;
+  });
+
+  return el;
+}
+
+function setupColumnDrop(colEl, cardsEl, colId) {
+  colEl.addEventListener('dragover', e => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    colEl.classList.add('drag-over');
+    const afterEl = getDragAfterElement(cardsEl, e.clientY);
+    removePlaceholder();
+    placeholder = document.createElement('div');
+    placeholder.className = 'drop-placeholder';
+    if (!afterEl) {
+      cardsEl.appendChild(placeholder);
+    } else {
+      cardsEl.insertBefore(placeholder, afterEl);
+    }
+  });
+
+  colEl.addEventListener('dragleave', e => {
+    if (!colEl.contains(e.relatedTarget)) {
+      colEl.classList.remove('drag-over');
+      removePlaceholder();
+    }
+  });
+
+  colEl.addEventListener('drop', e => {
+    e.preventDefault();
+    colEl.classList.remove('drag-over');
+    removePlaceholder();
+
+    if (!dragCardId) return;
+
+    const afterEl   = getDragAfterElement(cardsEl, e.clientY);
+    const afterId   = afterEl ? afterEl.dataset.id : null;
+    const oldColCards = state.cards.filter(c => c.col === colId);
+    const movedCard = state.cards.find(c => c.id === dragCardId);
+    if (!movedCard) return;
+
+    const wasInSameCol = movedCard.col === colId;
+    movedCard.col = colId;
+
+    state.cards = state.cards.filter(c => c.id !== dragCardId);
+    if (afterId) {
+      const idx = state.cards.findIndex(c => c.id === afterId);
+      state.cards.splice(idx, 0, movedCard);
+    } else {
+      const lastIdx = [...state.cards].reduceRight((acc, c, i) => acc === -1 && c.col === colId ? i : acc, -1);
+      state.cards.splice(lastIdx + 1, 0, movedCard);
+    }
+
+    saveState(state);
+    render();
+    toast(`Moved to "${COLS.find(c => c.id === colId).label}"`);
+  });
+}
+
+function getDragAfterElement(container, y) {
+  const draggableEls = [...container.querySelectorAll('.card:not(.dragging)')];
+  return draggableEls.reduce((closest, child) => {
+    const box    = child.getBoundingClientRect();
+    const offset = y - box.top - box.height / 2;
+    if (offset < 0 && offset > closest.offset) {
+      return { offset, element: child };
+    }
+    return closest;
+  }, { offset: -Infinity }).element;
+}
+
+function removePlaceholder() {
+  if (placeholder) { placeholder.remove(); placeholder = null; }
+}
+
+function openForm(colId) {
+  const btn  = document.querySelector(`.add-btn[data-col="${colId}"]`);
+  const form = document.querySelector(`.add-form[data-form="${colId}"]`);
+  btn.style.display  = 'none';
+  form.classList.add('open');
+  form.querySelector('textarea').focus();
+}
+
+function closeForm(colId) {
+  const btn  = document.querySelector(`.add-btn[data-col="${colId}"]`);
+  const form = document.querySelector(`.add-form[data-form="${colId}"]`);
+  btn.style.display  = '';
+  form.classList.remove('open');
+  form.querySelector('textarea').value = '';
+}
+
+function saveCard(colId) {
+  const form = document.querySelector(`.add-form[data-form="${colId}"]`);
+  const ta   = form.querySelector('textarea');
+  const text = ta.value.trim();
+  if (!text) { ta.focus(); return; }
+
+  state.cards.push({ id: uid(), col: colId, text });
+  saveState(state);
+  closeForm(colId);
+  render();
+  toast('Card added');
+}
+
+function deleteCard(id) {
+  state.cards = state.cards.filter(c => c.id !== id);
+  saveState(state);
+  render();
+  toast('Card removed');
+}
+
+let toastTimer;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2000);
+}
+
+function escHtml(str) {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function updateDate() {
+  const el = document.getElementById('live-date');
+  el.textContent = new Date().toLocaleDateString('en-US', {
+    weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'
+  });
+}
+
+updateDate();
+render();
+</script>
+</body>
+</html>
